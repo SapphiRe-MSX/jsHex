@@ -298,7 +298,7 @@ A standalone HTML demo is provided to try jsHex without integrating it into an e
 
 The demo provides two independent hexadecimal viewers, each allowing users to load a local binary file and explore its contents.
 
-Open `demo.html` in a web browser to try it.
+Open `demo.html` in a web browser or [try the live demo online](https://sapphire-msx.github.io/jsHex/demo.html).
 
 ## License
 
