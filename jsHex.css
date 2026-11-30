@@ -1,0 +1,115 @@
+.jshex {
+    font-family: monospace;
+    border: 1px solid #000;
+    border-radius: 4px;
+    padding: 6px;
+    box-sizing: border-box;
+}
+
+:has(> .jshex):focus {
+    outline: none;
+}
+
+:has(> .jshex):focus > .jshex {
+    border-color: #000;
+    box-shadow: 0 0 0 2px #fff;
+}
+
+
+.jshex-viewport {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 2ch;
+    width: max-content;
+    max-width: none;
+}
+
+.jshex-addresses,
+.jshex-hex,
+.jshex-ascii {
+    flex: 0 0 auto;
+    min-width: 0;
+}
+
+.jshex-line {
+    white-space: nowrap;
+    line-height: 1.4;
+}
+
+.jshex-byte {
+    display: inline-block;
+    width: 3ch;
+    white-space: pre;
+}
+
+.jshex-char {
+    display: inline-block;
+    width: 1ch;
+}
+
+.jshex-match-active {
+    background-color: #ffda66;
+    color: #000;
+}
+
+.jshex-status {
+    margin-top: 6px;
+    padding-top: 4px;
+    border-top: 1px solid #888;
+    text-align: right;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+
+.jshex-search-controls,
+.jshex-goto-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.jshex-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.jshex-search-controls {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.jshex-search-mode {
+    flex-shrink: 0;
+}
+
+.jshex-search-input {
+    flex: 0 1 32ch;
+    width: 32ch;
+    min-width: 12ch;
+    font-family: monospace;
+}
+
+.jshex-search-count {
+    margin-left: 2ch;
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-family: monospace;
+}
+
+.jshex-search-prev,
+.jshex-search-next {
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.jshex-geometry {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+

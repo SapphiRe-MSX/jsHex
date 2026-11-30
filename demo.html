@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>jsHex v0.2.0 — Demo</title>
+    <link rel="stylesheet" href="jsHex.css">
+    <style>
+        body { margin: 1.5rem; font-family: system-ui, sans-serif; }
+        .viewers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+        .viewer-panel { min-width: 0; }
+        .viewer-panel input { max-width: 100%; margin-bottom: .75rem; }
+        .filename { font-size: .9rem; overflow-wrap: anywhere; }
+        @media (max-width: 850px) { .viewers { grid-template-columns: minmax(0, 1fr); } }
+    </style>
+</head>
+<body>
+    <h1>jsHex v0.2.0</h1>
+    <p>Select a local binary file for either viewer. Files are read in your browser.</p>
+
+    <div class="viewers">
+        <section class="viewer-panel">
+            <h2>Viewer 1</h2>
+            <input type="file" id="file1" aria-label="File for viewer 1">
+            <div class="filename" id="status1" role="status">No file loaded.</div>
+            <div id="viewer1"></div>
+        </section>
+        <section class="viewer-panel">
+            <h2>Viewer 2</h2>
+            <input type="file" id="file2" aria-label="File for viewer 2">
+            <div class="filename" id="status2" role="status">No file loaded.</div>
+            <div id="viewer2"></div>
+        </section>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="jsHex.js"></script>
+    <script>
+        const viewers = [null, null];
+
+        async function loadFile(index, file) {
+            if (!file) return;
+            const status = document.getElementById(`status${index + 1}`);
+            try {
+                const data = new Uint8Array(await file.arrayBuffer());
+                if (data.length === 0) {
+                    status.textContent = 'The selected file is empty.';
+                    return;
+                }
+                if (viewers[index]) viewers[index].destroy();
+                viewers[index] = jsHex.create(`#viewer${index + 1}`, data);
+                status.textContent = `${file.name} (${file.size.toLocaleString()} bytes)`;
+            } catch (error) {
+                status.textContent = `Could not load file: ${error.message}`;
+            }
+        }
+
+        for (let i = 0; i < 2; i++) {
+            document.getElementById(`file${i + 1}`).addEventListener('change', event => {
+                loadFile(i, event.target.files[0]);
+            });
+        }
+    </script>
+</body>
+</html>
