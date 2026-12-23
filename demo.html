@@ -3,10 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>jsHex v0.2.0 — Demo</title>
+    <title>jsHex v0.3.0 — Demo</title>
     <link rel="stylesheet" href="jsHex.css">
     <style>
         body { margin: 1.5rem; font-family: system-ui, sans-serif; }
+        .demo-controls { margin-bottom: 1.5rem; }
         .viewers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
         .viewer-panel { min-width: 0; }
         .viewer-panel input { max-width: 100%; margin-bottom: .75rem; }
@@ -15,8 +16,16 @@
     </style>
 </head>
 <body>
-    <h1>jsHex v0.2.0</h1>
+    <h1>jsHex v0.3.0</h1>
     <p>Select a local binary file for either viewer. Files are read in your browser.</p>
+
+    <div class="demo-controls">
+        <label for="viewer-mode">Viewer mode:</label>
+        <select id="viewer-mode">
+            <option value="independent">Independent</option>
+            <option value="synchronized">Synchronized</option>
+        </select>
+    </div>
 
     <div class="viewers">
         <section class="viewer-panel">
@@ -37,23 +46,95 @@
     <script src="jsHex.js"></script>
     <script>
         const viewers = [null, null];
+        const viewports = [null, null];
+
+        const modeSelector = document.getElementById('viewer-mode');
+
+        let synchronizing = false;
+
+        function synchronizeViewers(sourceIndex) {
+            if (modeSelector.value !== 'synchronized' || synchronizing) {
+                return;
+            }
+
+            const targetIndex = 1 - sourceIndex;
+            const source = viewports[sourceIndex];
+            const target = viewers[targetIndex];
+
+            if (!source || !target) {
+                return;
+            }
+
+            synchronizing = true;
+
+            try {
+                target.setBytesPerLine(source.bytesPerLine);
+                target.setVisibleLines(source.visibleLines);
+                target.setFirstVisibleOffset(source.firstVisibleOffset);
+            } finally {
+                synchronizing = false;
+            }
+        }
+
+        function viewportChanged(index, bytesPerLine, visibleLines,
+                                 firstVisibleOffset) {
+            viewports[index] = {
+                bytesPerLine,
+                visibleLines,
+                firstVisibleOffset
+            };
+
+            synchronizeViewers(index);
+        }
 
         async function loadFile(index, file) {
             if (!file) return;
             const status = document.getElementById(`status${index + 1}`);
+
             try {
                 const data = new Uint8Array(await file.arrayBuffer());
+
                 if (data.length === 0) {
                     status.textContent = 'The selected file is empty.';
                     return;
                 }
+
                 if (viewers[index]) viewers[index].destroy();
-                viewers[index] = jsHex.create(`#viewer${index + 1}`, data);
-                status.textContent = `${file.name} (${file.size.toLocaleString()} bytes)`;
+
+                viewports[index] = {
+                    bytesPerLine: 16,
+                    visibleLines: 8,
+                    firstVisibleOffset: 0
+                };
+
+                viewers[index] = jsHex.create(`#viewer${index + 1}`, data, {
+                    onViewportChange: function (
+                        bytesPerLine,
+                        visibleLines,
+                        firstVisibleOffset
+                    ) {
+                        viewportChanged(
+                            index,
+                            bytesPerLine,
+                            visibleLines,
+                            firstVisibleOffset
+                        );
+                    }
+                });
+
+                status.textContent =
+                    `${file.name} (${file.size.toLocaleString()} bytes)`;
+
+                synchronizeViewers(1 - index);
+
             } catch (error) {
                 status.textContent = `Could not load file: ${error.message}`;
             }
         }
+
+        modeSelector.addEventListener('change', () => {
+            synchronizeViewers(0);
+        });
 
         for (let i = 0; i < 2; i++) {
             document.getElementById(`file${i + 1}`).addEventListener('change', event => {

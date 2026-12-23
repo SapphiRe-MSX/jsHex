@@ -3,12 +3,23 @@ var jsHex = (function () {
     /**
      * Creates an independent hexadecimal viewer instance.
      *
-     * Initializes the viewport, search controls, keyboard navigation
-     * and automatic geometry adjustment.
+     * Initializes the viewport, optional search and Go to controls,
+     * keyboard navigation and automatic geometry adjustment.
      *
      * @param {HTMLElement|string|jQuery} container - Viewer container.
      * @param {Uint8Array} data - Binary data to display.
-     * @param {Object} [options] - Reserved for future configuration.
+     * @param {Object} [options] - Viewer configuration.
+     * @param {boolean} [options.allowASCII=true] - Enable ASCII display and search.
+     * @param {boolean} [options.allowGoTo=true] - Enable Go to controls.
+     * @param {boolean} [options.allowSearch=true] - Enable search controls.
+     * @param {boolean} [options.allowHorizontalResize=true] - Enable manual horizontal resizing.
+     * @param {boolean} [options.allowVerticalResize=true] - Enable manual vertical resizing.
+     * @param {number} [options.bytesPerLine=16] - Initial number of bytes per line.
+     * @param {number} [options.visibleLines=8] - Initial number of visible lines.
+     * @param {number} [options.maxBytesPerLine=Infinity] - Maximum number of bytes per line.
+     * @param {number} [options.maxVisibleLines=Infinity] - Maximum number of visible lines.
+     * @param {number} [options.firstVisibleOffset=0] - Initial viewport offset.
+     * @param {Function} [options.onViewportChange] - Viewport change callback.
      * @returns {Object} Viewer instance with navigation, geometry,
      *     refresh and cleanup methods.
      */
@@ -16,13 +27,54 @@ var jsHex = (function () {
 
         var $container = $(container);
 
-        var state = {
-            data: data,
-            bytesPerLine: 16,
-            visibleLines: 8,
-            firstVisibleOffset: 0
+        options = options || {};
+
+        // Instance configuration: enabled features, geometry limits
+        // and optional viewport change callback.
+        var config = {
+            allowASCII: options.allowASCII !== false,
+            allowGoTo: options.allowGoTo !== false,
+            allowSearch: options.allowSearch !== false,
+            allowHorizontalResize: options.allowHorizontalResize !== false,
+            allowVerticalResize: options.allowVerticalResize !== false,
+            maxBytesPerLine: Number.isInteger(options.maxBytesPerLine) &&
+                options.maxBytesPerLine > 0
+                    ? options.maxBytesPerLine : Infinity,
+            maxVisibleLines: Number.isInteger(options.maxVisibleLines) &&
+                options.maxVisibleLines > 0
+                    ? options.maxVisibleLines : Infinity,
+            onViewportChange: typeof options.onViewportChange === 'function'
+                ? options.onViewportChange : null
         };
 
+        // Mutable viewport state. The data buffer is held by reference.
+        // Initial dimensions are constrained by the configured limits.
+        var state = {
+            data: data,
+            bytesPerLine: Math.min(
+                Number.isInteger(options.bytesPerLine) &&
+                options.bytesPerLine > 0
+                    ? options.bytesPerLine : 16,
+                config.maxBytesPerLine
+            ),
+            visibleLines: Math.min(
+                Number.isInteger(options.visibleLines) &&
+                options.visibleLines > 0
+                    ? options.visibleLines : 8,
+                config.maxVisibleLines
+            ),
+            firstVisibleOffset: Number.isInteger(options.firstVisibleOffset)
+                ? options.firstVisibleOffset : 0
+        };
+
+        // Normalize the initial offset using the initial viewport geometry.
+        state.firstVisibleOffset = state.data.length > 0
+            ? normalizeFirstVisibleOffset(state.firstVisibleOffset)
+            : 0;
+
+        var lastViewport = null;
+
+        // Current search pattern, matches and selected match index.
         var search = {
             pattern: [],
             matches: [],
@@ -140,13 +192,17 @@ var jsHex = (function () {
                     normalizeFirstVisibleOffset(state.firstVisibleOffset);
                 render();
             }
+
+            notifyViewportChange();
         }
 
         /**
          * Changes the number of bytes displayed per line.
          *
-         * Rejects invalid values and restores the previous geometry
-         * if the requested width exceeds the available space.
+         * Rejects invalid values and values exceeding the configured limit.
+         * Restores the previous geometry if the requested width exceeds
+         * the available space.
+         * Notifies only effective viewport changes.
          *
          * @param {number} value - Requested number of bytes per line.
          */
@@ -155,6 +211,7 @@ var jsHex = (function () {
 
             if (!Number.isInteger(value) ||
                 value < 1 ||
+                value > config.maxBytesPerLine ||
                 value === state.bytesPerLine) {
                 return;
             }
@@ -173,10 +230,15 @@ var jsHex = (function () {
                 state.firstVisibleOffset = previousOffset;
                 render();
             }
+
+            notifyViewportChange();
         }
 
         /**
          * Changes the number of visible viewport lines.
+         *
+         * Rejects invalid values and values exceeding the configured limit.
+         * Re-renders the viewport and notifies effective changes.
          *
          * @param {number} value - Requested number of visible lines.
          */
@@ -185,12 +247,14 @@ var jsHex = (function () {
 
             if (!Number.isInteger(value) ||
                 value < 1 ||
+                value > config.maxVisibleLines ||
                 value === state.visibleLines) {
                 return;
             }
 
             state.visibleLines = value;
             render();
+            notifyViewportChange();
         }
 
         /*************************/
@@ -200,7 +264,7 @@ var jsHex = (function () {
         /**
          * Sets the offset of the first visible byte position.
          *
-         * Updates the viewport only if the offset has changed.
+         * Updates the viewport and notifies only if the offset has changed.
          * Negative offsets are allowed for horizontal alignment.
          * The caller is responsible for providing a valid offset.
          *
@@ -210,6 +274,7 @@ var jsHex = (function () {
             if (value === state.firstVisibleOffset) { return; }
             state.firstVisibleOffset = value;
             render();
+            notifyViewportChange();
         }
 
         /**************/
@@ -629,6 +694,18 @@ var jsHex = (function () {
             $searchCount.text(countText);
         }
 
+        /**
+         * Updates the search input placeholder.
+         *
+         * Displays the expected input format according to the
+         * currently selected search mode.
+         */
+        function updateSearchPlaceholder() {
+            $searchInput.attr('placeholder',
+                $searchMode.val() === 'ascii'
+                    ? 'ASCII Search...' : 'Hex Search...');
+        }
+
         /*******************/
         /* RENDER VIEWPORT */
         /*******************/
@@ -652,8 +729,7 @@ var jsHex = (function () {
             '</select>'
         );
         var $searchInput = $(
-            '<input type="text" class="jshex-search-input" ' +
-            'placeholder="Search..." autocomplete="off">'
+            '<input type="text" class="jshex-search-input" autocomplete="off">'
         );
         var $searchPrev = $(
             '<button type="button" class="jshex-search-prev">◀</button>'
@@ -681,22 +757,42 @@ var jsHex = (function () {
         /**
          * Builds and attaches the persistent viewer DOM structure.
          *
-         * Assembles the address, HEX and ASCII columns, the toolbar
-         * with its control groups, and the geometry indicator.
+         * Assembles the address and HEX columns, the optional ASCII column,
+         * the enabled toolbar control groups and the geometry indicator.
          */
         function initializeDOM() {
-            $searchControls.append(
-                $searchMode, $searchInput, $searchPrev,
-                $searchNext, $searchCount
-            );
+            if (config.allowSearch) {
+                if (config.allowASCII) {
+                    $searchControls.append($searchMode);
+                }
 
-            $goToControls.append($goToInput);
+                $searchControls.append(
+                    $searchInput, $searchPrev,
+                    $searchNext, $searchCount
+                );
 
-            $toolbar.append(
-                $searchButton, $goToButton,
-                $searchControls, $goToControls
-            );
-            $viewport.append($addresses, $hex, $ascii);
+                $toolbar.append($searchButton);
+            }
+
+            if (config.allowGoTo) {
+                $goToControls.append($goToInput);
+                $toolbar.append($goToButton);
+            }
+
+            if (config.allowSearch) {
+                $toolbar.append($searchControls);
+            }
+
+            if (config.allowGoTo) {
+                $toolbar.append($goToControls);
+            }
+
+            $viewport.append($addresses, $hex);
+
+            if (config.allowASCII) {
+                $viewport.append($ascii);
+            }
+
             $status.append($toolbar, $geometry);
             $root.append($viewport, $status);
             $container.empty().append($root);
@@ -705,8 +801,12 @@ var jsHex = (function () {
         /**
          * Renders the visible portion of the data buffer.
          *
-         * Builds the address, hexadecimal and ASCII columns, highlights the
-         * current search match and updates the viewport geometry information.
+         * Builds the address, hexadecimal and optional ASCII columns,
+         * highlights the current search match and updates the viewport
+         * geometry information.
+         *
+         * Does not notify viewport changes, allowing intermediate
+         * rendering during geometry adjustments.
          */
         function render() {
             var addressesHTML = '';
@@ -736,7 +836,10 @@ var jsHex = (function () {
 
                 // Start the HEX and ASCII rows
                 hexHTML += '<div class="jshex-line">';
-                asciiHTML += '<div class="jshex-line">';
+
+                if (config.allowASCII) {
+                    asciiHTML += '<div class="jshex-line">';
+                }
 
                 for (column = 0; column < state.bytesPerLine; column++) {
 
@@ -759,28 +862,81 @@ var jsHex = (function () {
                             '" data-offset="' + offset + '">' +
                             hexText + '</span>';
 
-                        asciiHTML += '<span class="jshex-char' + activeClass +
-                            '" data-offset="' + offset + '">' +
-                            escapeHtml(toAscii(value)) + '</span>';
+                        if (config.allowASCII) {
+                            asciiHTML += '<span class="jshex-char' + activeClass +
+                                '" data-offset="' + offset + '">' +
+                                escapeHtml(toAscii(value)) + '</span>';
+                        }
                     } else {
                         hexHTML += '<span class="jshex-byte jshex-empty"></span>';
-                        asciiHTML += '<span class="jshex-char jshex-empty"></span>';
+
+                        if (config.allowASCII) {
+                            asciiHTML += '<span class="jshex-char jshex-empty"></span>';
+                        }
                     }
                     offset++;
                 }
+
                 hexHTML += '</div>';
-                asciiHTML += '</div>';
+
+                if (config.allowASCII) {
+                    asciiHTML += '</div>';
+                }
             }
 
             // Update viewport columns
             $addresses.html(addressesHTML);
             $hex.html(hexHTML);
-            $ascii.html(asciiHTML);
+
+            if (config.allowASCII) {
+                $ascii.html(asciiHTML);
+            }
 
             $geometry.text(
                 state.bytesPerLine + ' bytes/line · ' +
                 state.visibleLines + ' lines'
             );
+        }
+
+        /**
+         * Notifies the application of effective viewport changes.
+         *
+         * Compares the current geometry and offset with the last recorded
+         * viewport state to avoid redundant notifications.
+         *
+         * Records the initial state without invoking the callback.
+         * Updates the recorded state before invoking the callback to
+         * avoid repeated notifications of the same state during
+         * synchronous callback execution.
+         *
+         * The callback receives bytesPerLine, visibleLines and
+         * firstVisibleOffset, in that order.
+         *
+         * Must be called after viewport changes have been finalized.
+         */
+        function notifyViewportChange() {
+            if (lastViewport !== null &&
+                lastViewport.bytesPerLine === state.bytesPerLine &&
+                lastViewport.visibleLines === state.visibleLines &&
+                lastViewport.firstVisibleOffset === state.firstVisibleOffset) {
+                return;
+            }
+
+            var initialized = lastViewport !== null;
+
+            lastViewport = {
+                bytesPerLine: state.bytesPerLine,
+                visibleLines: state.visibleLines,
+                firstVisibleOffset: state.firstVisibleOffset
+            };
+
+            if (initialized && config.onViewportChange !== null) {
+                config.onViewportChange(
+                    lastViewport.bytesPerLine,
+                    lastViewport.visibleLines,
+                    lastViewport.firstVisibleOffset
+                );
+            }
         }
 
         /******************/
@@ -792,6 +948,7 @@ var jsHex = (function () {
          *
          * Supports arrow keys, page navigation, viewport resizing,
          * search mode selection, match navigation and Go to.
+         * Feature-specific shortcuts respect the instance configuration.
          *
          * @param {jQuery.Event} event - Keyboard event.
          */
@@ -799,31 +956,41 @@ var jsHex = (function () {
             if (event.ctrlKey) {
                 switch (event.which) {
                     case 37: // Ctrl + Left
+                        if (!config.allowHorizontalResize) { return; }
                         setBytesPerLine(state.bytesPerLine - 1);
                         break;
                     case 38: // Ctrl + Up
+                        if (!config.allowVerticalResize) { return; }
                         setVisibleLines(state.visibleLines - 1);
                         break;
                     case 39: // Ctrl + Right
+                        if (!config.allowHorizontalResize) { return; }
                         setBytesPerLine(state.bytesPerLine + 1);
                         break;
                     case 40: // Ctrl + Down
+                        if (!config.allowVerticalResize) { return; }
                         setVisibleLines(state.visibleLines + 1);
                         break;
                     case 65: // Ctrl + A: ASCII search
+                        if (!config.allowSearch || !config.allowASCII) {
+                            return;
+                        }
                         $searchMode.val('ascii');
                         showToolbar('search');
                         break;
 
                     case 70: // Ctrl + F: search
+                        if (!config.allowSearch) { return; }
                         showToolbar('search');
                         break;
 
                     case 71: // Ctrl + G: Go To
+                        if (!config.allowGoTo) { return; }
                         showToolbar('goto');
                         break;
 
                     case 72: // Ctrl + H: HEX search
+                        if (!config.allowSearch) { return; }
                         $searchMode.val('hex');
                         showToolbar('search');
                         break;
@@ -851,6 +1018,7 @@ var jsHex = (function () {
                         lineDown();
                         break;
                     case 114: // F3
+                        if (!config.allowSearch) { return; }
                         if (event.shiftKey) {
                             previousMatch();
                         } else {
@@ -894,23 +1062,25 @@ var jsHex = (function () {
         /**
          * Checks whether a keyboard shortcut should reach the viewer.
          *
+         * Only shortcuts associated with enabled features are accepted.
+         *
          * @param {jQuery.Event} event - Keyboard event.
          * @returns {boolean} True if the shortcut should propagate.
          */
         function isViewerShortcut(event) {
-            return event.which === 114 || // F3
+            return (config.allowSearch && event.which === 114) ||
                 (event.ctrlKey &&
-                 (event.which === 65 ||  // Ctrl+A
-                  event.which === 70 ||  // Ctrl+F
-                  event.which === 71 ||  // Ctrl+G
-                  event.which === 72));  // Ctrl+H
+                 ((config.allowSearch && config.allowASCII && event.which === 65) ||
+                  (config.allowSearch && event.which === 70) ||
+                  (config.allowGoTo && event.which === 71) ||
+                  (config.allowSearch && event.which === 72)));
         }
 
         /**
          * Registers event handlers for the search controls.
          *
-         * Handles search mode changes, input filtering, match navigation,
-         * toolbar toggling and keyboard shortcut propagation.
+         * Handles search mode changes, placeholder updates, input filtering,
+         * match navigation, toolbar toggling and keyboard shortcut propagation.
          */
         function initializeSearchEvents() {
             $searchButton.on('click', function () {
@@ -919,6 +1089,7 @@ var jsHex = (function () {
 
             $searchMode.on('change', function () {
                 $searchInput.val('');
+                updateSearchPlaceholder();
                 updateSearch();
             });
 
@@ -1014,12 +1185,19 @@ var jsHex = (function () {
         /**
          * Opens a toolbar control group and focuses its input.
          *
+         * Hides other control groups and updates the search placeholder
+         * when opening the search controls.
+         *
          * @param {string} mode - Control group to open.
          */
         function showToolbar(mode) {
             Object.keys(toolbarGroups).forEach(function (key) {
                 toolbarGroups[key].controls.hide();
             });
+
+            if (mode === 'search') {
+                updateSearchPlaceholder();
+            }
 
             var group = toolbarGroups[mode];
             group.controls.css('display', 'inline-flex');
@@ -1034,10 +1212,14 @@ var jsHex = (function () {
         $container.on('keydown', handleKeyDown);
         $container.on('wheel', handleMouseWheel);
         initializeDOM();
-        initializeSearchEvents();
-        initializeGoToEvents();
+        if (config.allowSearch) { initializeSearchEvents(); }
+        if (config.allowGoTo) { initializeGoToEvents(); }
+
+        // Render and fit the initial viewport, then ensure its state
+        // is recorded without notifying the application.
         render();
         fitBytesPerLine();
+        notifyViewportChange();
 
         var resizeObserver = new ResizeObserver(function () {
             fitBytesPerLine();

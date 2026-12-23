@@ -1,3 +1,7 @@
+/********************/
+/* VIEWER CONTAINER */
+/********************/
+
 .jshex {
     font-family: monospace;
     border: 1px solid #000;
@@ -5,6 +9,8 @@
     padding: 6px;
     box-sizing: border-box;
 }
+
+/* Display the focus indicator around the viewer rather than its container. */
 
 :has(> .jshex):focus {
     outline: none;
@@ -15,6 +21,13 @@
     box-shadow: 0 0 0 2px #fff;
 }
 
+
+/*******************/
+/* VIEWPORT LAYOUT */
+/*******************/
+
+/* Keep all columns on the same row and preserve their intrinsic width
+   so the viewer can detect horizontal overflow. */
 
 .jshex-viewport {
     display: flex;
@@ -36,10 +49,26 @@
     line-height: 1.4;
 }
 
+
+/*******************/
+/* BYTE RENDERING  */
+/*******************/
+
+/* Each hexadecimal byte occupies two digits and one separator.
+   Explicit left alignment prevents inherited alignment from
+   introducing irregular spacing. */
+
 .jshex-byte {
     display: inline-block;
     width: 3ch;
     white-space: pre;
+    text-align: left;
+}
+
+/* The last byte of each row does not require a trailing separator. */
+
+.jshex-byte:last-child {
+    width: 2ch;
 }
 
 .jshex-char {
@@ -47,10 +76,17 @@
     width: 1ch;
 }
 
+/* Highlight the currently selected search match. */
+
 .jshex-match-active {
     background-color: #ffda66;
     color: #000;
 }
+
+
+/**************/
+/* STATUS BAR */
+/**************/
 
 .jshex-status {
     margin-top: 6px;
@@ -62,13 +98,17 @@
     justify-content: space-between;
 }
 
-
-.jshex-search-controls,
-.jshex-goto-controls {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+.jshex-geometry {
+    white-space: nowrap;
+    flex-shrink: 0;
 }
+
+
+/******************/
+/* TOOLBAR LAYOUT */
+/******************/
+
+/* Allow toolbar controls to wrap when horizontal space is limited. */
 
 .jshex-toolbar {
     display: flex;
@@ -77,6 +117,18 @@
     min-width: 0;
     flex-wrap: wrap;
 }
+
+.jshex-search-controls,
+.jshex-goto-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+
+/*******************/
+/* SEARCH CONTROLS */
+/*******************/
 
 .jshex-search-controls {
     flex: 1 1 auto;
@@ -87,6 +139,8 @@
 .jshex-search-mode {
     flex-shrink: 0;
 }
+
+/* Allow the search input to shrink within its configured width range. */
 
 .jshex-search-input {
     flex: 0 1 32ch;
@@ -107,9 +161,3 @@
     cursor: pointer;
     flex-shrink: 0;
 }
-
-.jshex-geometry {
-    white-space: nowrap;
-    flex-shrink: 0;
-}
-
